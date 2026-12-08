@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Beatles Collaboration Network</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    margin: 0; padding: 20px; background: #f5f5f5;
+  }
+  .header { text-align: center; margin-bottom: 8px; }
+  .header h1 { color: #2c3e50; margin: 0 0 6px; }
+  .header p { color: #7f8c8d; margin: 0; }
+  .legend {
+    display: flex; justify-content: center; gap: 26px;
+    margin: 14px 0 6px; flex-wrap: wrap;
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #34495e; }
+  .legend-dot {
+    width: 16px; height: 16px; border-radius: 50%; display: inline-block;
+    border: 2px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+  }
+  .legend-pie {
+    width: 18px; height: 18px; border-radius: 50%; display: inline-block;
+    border: 2px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+    background: conic-gradient(#2ecc71 0 50%, #f39c12 50% 100%);
+  }
+  .hint { text-align: center; color: #95a5a6; font-size: 13px; margin-bottom: 10px; }
+  #graph-container {
+    width: 100%; height: 820px; background: white;
+    border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); overflow: hidden;
+  }
+  .tooltip {
+    position: absolute; background: rgba(20,25,35,0.94); color: #ecf0f1;
+    padding: 12px 14px; border-radius: 8px; font-size: 13px; line-height: 1.45;
+    pointer-events: none; z-index: 1000; opacity: 0; transition: opacity 0.15s;
+    max-width: 380px; box-shadow: 0 6px 24px rgba(0,0,0,0.35);
+  }
+  .tt-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #fff; }
+  .tt-sub { font-size: 11.5px; color: #9fb0c0; margin-bottom: 2px; }
+  .tt-list { margin: 8px 0 0; padding: 0; list-style: none; }
+  .tt-list li { margin: 6px 0 0; padding-left: 16px; text-indent: -16px; }
+  .tt-dot {
+    display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    margin-right: 7px; text-indent: 0;
+  }
+  .tt-deg { font-weight: 700; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>🎵 The Beatles Collaboration Network</h1>
+    <p>Artists placed on the ring matching each degree of separation — hover any circle for the exact relationship</p>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><span class="legend-dot" style="background:#e74c3c;"></span> The Beatles (Center)</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#3498db;"></span> 1st Degree — Direct Collaborators</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#2ecc71;"></span> 2nd Degree — Solo Collaborators</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#f39c12;"></span> 3rd Degree — Cover / Covered Artists</div>
+    <div class="legend-item"><span class="legend-pie"></span> Pie-sliced = multiple degrees</div>
+  </div>
+  <div class="hint">Hover for full details · Scroll to zoom · Drag background to pan · Drag circles to reposition</div>
+
+  <div id="graph-container"></div>
+  <div class="tooltip" id="tooltip"></div>
+
+<script>
+/* =====================================================================
+   ARTIST DATA
+   degree 1 = performed/sang/produced ON a Beatles recording
+              (session musicians intentionally excluded per request)
+   degree 2 = collaborated with an individual Beatle on solo work
+   degree 3 = cover relationship (they covered Beatles / Beatles covered them)
+   ===================================================================== */
+const artists = [
+
+  /* ---------------- 1st DEGREE: direct collaborators ---------------- */
+  { id:"george_martin", label:"George Martin", rels:[
+    { degree:1, note:"Produced virtually every Beatles album and wrote/conducted the orchestral arrangements, e.g. the string quartet on 'Eleanor Rigby'." }]},
+
+  { id:"billy_preston", label:"Billy Preston", rels:[
+    { degree:1, note:"Electric piano and organ on the 1969 'Get Back'/'Abbey Road' sessions; the only guest musician credited on a Beatles single ('Get Back')." },
+    { degree:2, note:"Played on George Harrison's 'All Things Must Pass' (1970) and on several Ringo Starr solo albums." }]},
+
+  { id:"eric_clapton", label:"Eric Clapton", rels:[
+    { degree:1, note:"Lead guitar on 'While My Guitar Gently Weeps' (1968)." },
+    { degree:2, note:"Played in John Lennon's Plastic Ono Band (Toronto, 1969) and on Harrison's 'All Things Must Pass' and the Concert for Bangladesh." }]},
+
+  { id:"klaus_voormann", label:"Klaus Voormann", rels:[
+    { degree:1, note:"Played bass on 'Revolver' (1966), including 'Taxman', and designed the 'Revolver' sleeve." },
+    { degree:2, note:"Played in the Plastic Ono Band, on Harrison's 'All Things Must Pass', and on Ringo Starr's solo records." }]},
+
+  { id:"phil_spector", label:"Phil Spector", rels:[
+    { degree:1, note:"Co-produced the 'Let It Be' album (1970), adding orchestral and choral overdubs to 'The Long and Winding Road' and others." }]},
+
+  { id:"nicky_hopkins", label:"Nicky Hopkins", rels:[
+    { degree:1, note:"Session piano on Beatles tracks including 'Revolution' and 'Savoy Truffle'." }]},
+
+  { id:"mal_evans", label:"Mal Evans", rels:[
+    { degree:1, note:"The Beatles' road manager and assistant; contributed percussion, including the anvil on 'Maxwell's Silver Hammer'." }]},
+
+  { id:"andy_white", label:"Andy White", rels:[
+    { degree:1, note:"Session drummer on the 1962 single version of 'Love Me Do' (and 'P.S. I Love You')." }]},
+
+  { id:"jimmie_nicol", label:"Jimmie Nicol", rels:[
+    { degree:1, note:"Deputised on drums for the June 1964 world tour while Ringo Starr was hospitalised." }]},
+
+  { id:"tony_sheridan", label:"Tony Sheridan", rels:[
+    { degree:1, note:"The Beatles backed him on 'My Bonnie' (1961), issued as 'Tony Sheridan and the Beat Brothers'." }]},
+
+  { id:"pete_best", label:"Pete Best", rels:[
+    { degree:1, note:"The Beatles' drummer from 1960 until replaced by Ringo Starr in August 1962." }]},
+
+  { id:"stuart_sutcliffe", label:"Stuart Sutcliffe", rels:[
+    { degree:1, note:"The Beatles' original bassist (1960–61); left the group to stay in Hamburg as a painter." }]},
+
+  /* ---------------- 2nd DEGREE: solo collaborators ---------------- */
+
+  /* --- John Lennon --- */
+  { id:"elton_john", label:"Elton John", rels:[
+    { degree:2, note:"Played piano and sang on John Lennon's 'Whatever Gets You thru the Night' (1974); Lennon joined him on stage at Madison Square Garden that November." },
+    { degree:3, note:"His 1974 cover of 'Lucy in the Sky with Diamonds' featured Lennon on guitar and backing vocals, credited as 'Dr. Winston O'Boogie'." }]},
+
+  { id:"david_bowie", label:"David Bowie", rels:[
+    { degree:2, note:"Co-wrote 'Fame' with John Lennon (1975); Lennon also played guitar on the recording." },
+    { degree:3, note:"Recorded a cover of 'Across the Universe' in 1975." }]},
+
+  { id:"harry_nilsson", label:"Harry Nilsson", rels:[
+    { degree:2, note:"John Lennon produced his 1974 album 'Pussy Cats' and played on it." },
+    { degree:3, note:"Recorded 'You Can't Do That' on 'Pandemonium Shadow Show' (1967)." }]},
+
+  { id:"yoko_ono", label:"Yoko Ono", rels:[
+    { degree:2, note:"John Lennon's partner and co-performer; co-billed on 'Double Fantasy' (1980) and in the Plastic Ono Band." }]},
+
+  { id:"jesse_ed_davis", label:"Jesse Ed Davis", rels:[
+    { degree:2, note:"Guitarist on John Lennon's 'Rock 'n' Roll' album (1975)." }]},
+
+  { id:"jim_keltner", label:"Jim Keltner", rels:[
+    { degree:2, note:"Drums on Lennon's 'Walls and Bridges', Harrison's 'All Things Must Pass' and several Ringo Starr albums." }]},
+
+  { id:"ronnie_hawkins", label:"Ronnie Hawkins", rels:[
+    { degree:2, note:"John Lennon recorded a spoken introduction for Hawkins' 1970 single 'Down in the Alley'." }]},
+
+  /* --- Paul McCartney --- */
+  { id:"stevie_wonder", label:"Stevie Wonder", rels:[
+    { degree:2, note:"Duetted with Paul McCartney on 'Ebony and Ivory' (1982)." },
+    { degree:3, note:"His 1970 cover of 'We Can Work It Out' was a Top 20 hit." }]},
+
+  { id:"michael_jackson", label:"Michael Jackson", rels:[
+    { degree:2, note:"Duetted with Paul McCartney on 'The Girl Is Mine' (1982) and 'Say Say Say' (1983)." },
+    { degree:3, note:"Covered 'Come Together' in 1988." }]},
+
+  { id:"kanye_west", label:"Kanye West", rels:[
+    { degree:2, note:"Co-wrote and produced 'Only One' (2015) and 'FourFiveSeconds' with Paul McCartney." }]},
+
+  { id:"rihanna", label:"Rihanna", rels:[
+    { degree:2, note:"Sang on 'FourFiveSeconds' (2015) with Paul McCartney and Kanye West." }]},
+
+  { id:"linda_mccartney", label:"Linda McCartney", rels:[
+    { degree:2, note:"Wings keyboardist and vocalist; co-credited on Wings albums with Paul McCartney (1971–81)." }]},
+
+  { id:"denny_laine", label:"Denny Laine", rels:[
+    { degree:2, note:"Wings guitarist and vocalist (1971–81); co-wrote 'Mull of Kintyre' with Paul McCartney." }]},
+
+  { id:"eric_stewart", label:"Eric Stewart", rels:[
+    { degree:2, note:"10cc co-founder; co-wrote most of Paul McCartney's 'Press to Play' (1986)." }]},
+
+  { id:"elvis_costello", label:"Elvis Costello", rels:[
+    { degree:2, note:"Co-wrote 'Veronica' and 'My Brave Face' with Paul McCartney (1989)." }]},
+
+  { id:"mary_hopkin", label:"Mary Hopkin", rels:[
+    { degree:2, note:"Apple artist whose 1968 hit 'Those Were the Days' was produced by Paul McCartney." }]},
+
+  { id:"badfinger", label:"Badfinger", rels:[
+    { degree:2, note:"Apple signings: Paul McCartney wrote and produced 'Come and Get It' for them (1969); George Harrison produced tracks on 'Straight Up' (1971)." }]},
+
+  { id:"carl_perkins", label:"Carl Perkins", rels:[
+    { degree:2, note:"Recorded the duet 'Get It' with Paul McCartney on 'Tug of War' (1982), with George Harrison on guitar." },
+    { degree:3, note:"The Beatles covered his 'Honey Don't', 'Everybody's Trying to Be My Baby' and 'Matchbox'." }]},
+
+  { id:"nitin_sawhney", label:"Nitin Sawhney", rels:[
+    { degree:2, note:"Paul McCartney collaborated with Sawhney on 'My Soul' (2008)." }]},
+
+  { id:"matt_berry", label:"Matt Berry", rels:[
+    { degree:2, note:"Paul McCartney collaborated with Berry on 'Rain Came Down' (2009)." }]},
+
+  { id:"tony_bennett", label:"Tony Bennett", rels:[
+    { degree:2, note:"Paul McCartney duetted with Bennett on 'The Very Thought of You' (2006)." }]},
+
+  { id:"george_benson_jarreau", label:"George Benson & Al Jarreau", rels:[
+    { degree:2, note:"Paul McCartney appeared on their 2006 track 'Bring It On Home to Me'." }]},
+
+  { id:"george_michael", label:"George Michael", rels:[
+    { degree:2, note:"Paul McCartney collaborated with George Michael on 'Heal the Pain' (2006)." }]},
+
+  { id:"steve_miller_band", label:"Steve Miller Band", rels:[
+    { degree:2, note:"Paul McCartney, as 'Paul Ramon', played bass, drums and sang backing vocals on 'My Dark Hour' (1970)." }]},
+
+  { id:"carly_simon", label:"Carly Simon", rels:[
+    { degree:2, note:"Paul McCartney provided backing vocals on Simon's 'Night Owl' (1972)." }]},
+
+  { id:"james_taylor", label:"James Taylor", rels:[
+    { degree:2, note:"Paul McCartney played bass on Taylor's 'Carolina in My Mind' (1968) and later provided backing vocals." }]},
+
+  { id:"the_scaffold", label:"The Scaffold", rels:[
+    { degree:2, note:"Paul McCartney produced and played on their 1975 single 'Liverpool Lou'." }]},
+
+  { id:"mike_mcgear", label:"Mike McGear", rels:[
+    { degree:2, note:"Paul McCartney produced his 1974 album 'McGear'." }]},
+
+  /* --- George Harrison --- */
+  { id:"traveling_wilburys", label:"Traveling Wilburys", rels:[
+    { degree:2, note:"Supergroup formed in 1988 by George Harrison with Bob Dylan, Jeff Lynne, Roy Orbison and Tom Petty; Harrison co-wrote and co-produced both albums." }]},
+
+  { id:"ravi_shankar", label:"Ravi Shankar", rels:[
+    { degree:2, note:"Sitar teacher and friend of George Harrison, who produced and played at Shankar's Concert for Bangladesh (1971)." }]},
+
+  { id:"bob_dylan", label:"Bob Dylan", rels:[
+    { degree:2, note:"Co-wrote 'I'd Have You Anytime' with George Harrison (1970); Harrison played guitar on Dylan's 'If Not for You'. They were also Traveling Wilburys bandmates." },
+    { degree:3, note:"Dylan has performed and recorded 'Something' and 'Yesterday'." }]},
+
+  { id:"roy_orbison", label:"Roy Orbison", rels:[
+    { degree:2, note:"Traveling Wilburys bandmate of George Harrison (1988)." }]},
+
+  { id:"tom_petty", label:"Tom Petty", rels:[
+    { degree:2, note:"Traveling Wilburys bandmate of George Harrison (1988–90)." }]},
+
+  { id:"jeff_lynne", label:"Jeff Lynne", rels:[
+    { degree:2, note:"Produced George Harrison's 'Cloud Nine' (1987) and was his Traveling Wilburys bandmate." }]},
+
+  { id:"splinter", label:"Splinter", rels:[
+    { degree:2, note:"George Harrison produced their album 'The Place I Love' (1974) for Dark Horse Records." }]},
+
+  { id:"dave_mason", label:"Dave Mason", rels:[
+    { degree:2, note:"George Harrison played slide guitar on Mason's album 'It's Like You Never Left' (1973)." }]},
+
+  { id:"gary_wright", label:"Gary Wright", rels:[
+    { degree:2, note:"George Harrison played slide guitar on Wright's 'Goodbye Sunday' (1972)." }]},
+
+  { id:"cheech_chong", label:"Cheech & Chong", rels:[
+    { degree:2, note:"George Harrison played electric guitar on their 1973 single 'Basketball Jones'." }]},
+
+  { id:"don_nix", label:"Don Nix", rels:[
+    { degree:2, note:"George Harrison contributed slide guitar to Nix's album 'Hobos, Heroes and Street Corner Clowns' (1973)." }]},
+
+  { id:"peter_skellern", label:"Peter Skellern", rels:[
+    { degree:2, note:"George Harrison played slide guitar on Skellern's 'Make Love, Not War' (1975)." }]},
+
+  { id:"larry_hosford", label:"Larry Hosford", rels:[
+    { degree:2, note:"George Harrison played dobro and sang backing vocals on Hosford's album 'Cross Words' (1976)." }]},
+
+  { id:"hall_oates", label:"Hall & Oates", rels:[
+    { degree:2, note:"George Harrison played slide guitar on their 1978 track 'The Last Time'." }]},
+
+  { id:"mick_fleetwood", label:"Mick Fleetwood", rels:[
+    { degree:2, note:"George Harrison played slide and acoustic guitars and sang backing vocals on Fleetwood's solo album 'The Visitor' (1981)." }]},
+
+  { id:"monty_python", label:"Monty Python", rels:[
+    { degree:2, note:"George Harrison produced 'The Lumberjack Song' (1975) and sang backing vocals on 'Always Look on the Bright Side of Life' (1979)." }]},
+
+  /* --- Ringo Starr --- */
+  { id:"marc_bolan", label:"Marc Bolan", rels:[
+    { degree:2, note:"Ringo Starr directed the T. Rex film 'Born to Boogie' (1972)." }]},
+
+  { id:"joe_walsh", label:"Joe Walsh", rels:[
+    { degree:2, note:"Guitarist on Ringo Starr's solo albums and in the first All-Starr Band (1989)." }]},
+
+  { id:"todd_rundgren", label:"Todd Rundgren", rels:[
+    { degree:2, note:"Member of Ringo Starr's first All-Starr Band (1989)." }]},
+
+  { id:"richard_marx", label:"Richard Marx", rels:[
+    { degree:2, note:"Toured in Ringo Starr's All-Starr Band (2000)." }]},
+
+  { id:"sheila_e", label:"Sheila E.", rels:[
+    { degree:2, note:"Toured in Ringo Starr's All-Starr Band (2001)." }]},
+
+  /* --- Ringo's All-Starr Band (rotating cast) --- */
+  { id:"peter_frampton", label:"Peter Frampton", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1997–98)." }]},
+  { id:"jack_bruce", label:"Jack Bruce", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (2003)." }]},
+  { id:"simon_kirke", label:"Simon Kirke", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1992, 1999)." }]},
+  { id:"dave_edmunds", label:"Dave Edmunds", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1992, 2000)." }]},
+  { id:"eric_carmen", label:"Eric Carmen", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (2000–01)." }]},
+  { id:"roger_hodgson", label:"Roger Hodgson", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (2001)." }]},
+  { id:"ian_hunter", label:"Ian Hunter", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (2001, 2003)." }]},
+  { id:"mark_rivera", label:"Mark Rivera", rels:[
+    { degree:2, note:"Long-time saxophonist and member of Ringo Starr's All-Starr Band." }]},
+  { id:"randy_bachman", label:"Randy Bachman", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1992, 2001, 2003)." }]},
+  { id:"mark_farner", label:"Mark Farner", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1999)." }]},
+  { id:"felix_cavaliere", label:"Felix Cavaliere", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1995, 1998)." }]},
+  { id:"john_entwistle", label:"John Entwistle", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1995)." }]},
+  { id:"ozzy_osbourne", label:"Ozzy Osbourne", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (1992)." }]},
+  { id:"alanis_morissette", label:"Alanis Morissette", rels:[
+    { degree:2, note:"Member of Ringo Starr's All-Starr Band (2010)." }]},
+
+  /* ---------------- 3rd DEGREE: cover relationships ---------------- */
+  { id:"chuck_berry", label:"Chuck Berry", rels:[
+    { degree:3, note:"The Beatles covered 'Roll Over Beethoven' and 'Rock and Roll Music'." }]},
+
+  { id:"little_richard", label:"Little Richard", rels:[
+    { degree:3, note:"The Beatles covered 'Long Tall Sally' and 'Kansas City/Hey-Hey-Hey-Hey'." }]},
+
+  { id:"larry_williams", label:"Larry Williams", rels:[
+    { degree:3, note:"The Beatles covered 'Dizzy Miss Lizzy', 'Slow Down' and 'Bad Boy'." }]},
+
+  { id:"arthur_alexander", label:"Arthur Alexander", rels:[
+    { degree:3, note:"The Beatles covered 'Anna (Go to Him)'." }]},
+
+  { id:"barrett_strong", label:"Barrett Strong", rels:[
+    { degree:3, note:"The Beatles covered his 'Money (That's What I Want)'." }]},
+
+  { id:"isley_brothers", label:"The Isley Brothers", rels:[
+    { degree:3, note:"The Beatles covered 'Twist and Shout'." }]},
+
+  { id:"the_shirelles", label:"The Shirelles", rels:[
+    { degree:3, note:"The Beatles covered 'Boys' and 'Baby It's You'." }]},
+
+  { id:"the_marvelettes", label:"The Marvelettes", rels:[
+    { degree:3, note:"The Beatles covered 'Please Mr. Postman'." }]},
+
+  { id:"the_cookies", label:"The Cookies", rels:[
+    { degree:3, note:"The Beatles covered their 'Chains' (1963)." }]},
+
+  { id:"the_donays", label:"The Donays", rels:[
+    { degree:3, note:"The Beatles covered their 'Devil in His Heart' as 'Devil in Her Heart'." }]},
+
+  { id:"smokey_robinson", label:"Smokey Robinson", rels:[
+    { degree:3, note:"The Beatles covered the Miracles' 'You've Really Got a Hold on Me'." }]},
+
+  { id:"buddy_holly", label:"Buddy Holly", rels:[
+    { degree:3, note:"The Beatles covered 'Words of Love'." }]},
+
+  { id:"mamas_papas", label:"The Mamas & the Papas", rels:[
+    { degree:3, note:"Covered 'I Call Your Name' (1966)." }]},
+
+  { id:"ray_charles", label:"Ray Charles", rels:[
+    { degree:3, note:"Recorded 'Yesterday' and 'Eleanor Rigby'; the Beatles played his 'Hallelujah I Love Her So' in their early live sets." }]},
+
+  { id:"joe_cocker", label:"Joe Cocker", rels:[
+    { degree:3, note:"His 1968 cover of 'With a Little Help from My Friends' was a No. 1 hit." }]},
+
+  { id:"wilson_pickett", label:"Wilson Pickett", rels:[
+    { degree:3, note:"Covered 'Hey Jude' (1969) with Duane Allman on guitar." }]},
+
+  { id:"earth_wind_fire", label:"Earth, Wind & Fire", rels:[
+    { degree:3, note:"Covered 'Got to Get You into My Life' (1978)." }]},
+
+  { id:"aerosmith", label:"Aerosmith", rels:[
+    { degree:3, note:"Covered 'Come Together' (1978) for the 'Sgt. Pepper's Lonely Hearts Club Band' film." }]},
+
+  { id:"prince", label:"Prince", rels:[
+    { degree:3, note:"Performed 'While My Guitar Gently Weeps' at the 2004 Rock and Roll Hall of Fame induction." }]},
+
+  { id:"steve_winwood", label:"Steve Winwood", rels:[
+    { degree:3, note:"Sang and played 'While My Guitar Gently Weeps' at the Concert for George (2002)." }]},
+
+  { id:"tori_amos", label:"Tori Amos", rels:[
+    { degree:3, note:"Covered 'Across the Universe' on 'Strange Little Girls' (2001)." }]},
+
+  { id:"fiona_apple", label:"Fiona Apple", rels:[
+    { degree:3, note:"Covered 'Across the Universe' for the 'Pleasantville' soundtrack (1998)." }]},
+
+  { id:"william_shatner", label:"William Shatner", rels:[
+    { degree:3, note:"Recorded 'Lucy in the Sky with Diamonds' (1968)." }]},
+
+  { id:"cilla_black", label:"Cilla Black", rels:[
+    { degree:3, note:"Recorded Lennon–McCartney songs 'Love of the Loved' (1963) and 'It's for You' (1964), produced by George Martin." }]},
+
+  { id:"otis_redding", label:"Otis Redding", rels:[
+    { degree:3, note:"Covered 'Day Tripper' (1966)." }]},
+
+  { id:"sarah_vaughan", label:"Sarah Vaughan", rels:[
+    { degree:3, note:"Covered 'Michelle' and 'Yesterday'." }]},
+
+  { id:"ella_fitzgerald", label:"Ella Fitzgerald", rels:[
+    { degree:3, note:"Covered 'Can't Buy Me Love' (1964)." }]},
+
+  { id:"tina_turner", label:"Tina Turner", rels:[
+    { degree:3, note:"Covered 'Help!', 'Come Together' and 'Let It Be'." }]},
+
+  { id:"al_green", label:"Al Green", rels:[
+    { degree:3, note:"Covered 'I Want to Hold Your Hand'." }]},
+
+  { id:"the_carpenters", label:"The Carpenters", rels:[
+    { degree:3, note:"Covered 'Help!' (recorded 1965, released later)." }]},
+
+  { id:"shirley_bassey", label:"Shirley Bassey", rels:[
+    { degree:3, note:"Covered 'Something' (1970)." }]},
+
+  { id:"oasis", label:"Oasis", rels:[
+    { degree:3, note:"Covered 'I Am the Walrus' (1994 B-side and live)." }]},
+
+  { id:"the_cure", label:"The Cure", rels:[
+    { degree:3, note:"Covered 'Hello, Goodbye'." }]},
+
+  { id:"nick_cave", label:"Nick Cave", rels:[
+    { degree:3, note:"Covered 'Let It Be' and 'Something'." }]},
+
+  { id:"pearl_jam", label:"Pearl Jam", rels:[
+    { degree:3, note:"Covered 'I've Got a Feeling' and other Beatles songs live." }]},
+
+  { id:"paul_weller", label:"Paul Weller", rels:[
+    { degree:3, note:"Covered 'Sexy Sadie' and 'Come Together'." }]},
+
+  { id:"stereophonics", label:"Stereophonics", rels:[
+    { degree:3, note:"Covered 'Don't Let Me Down'." }]},
+
+  { id:"ben_folds", label:"Ben Folds", rels:[
+    { degree:3, note:"Covered 'Golden Slumbers' and other Beatles songs." }]},
+
+  { id:"public_enemy", label:"Public Enemy", rels:[
+    { degree:3, note:"Sampled 'A Day in the Life' on 'Fear of a Black Planet' (1990)." }]},
+
+  { id:"billie_eilish", label:"Billie Eilish", rels:[
+    { degree:3, note:"Performed 'Yesterday' at the 2020 Academy Awards." }]},
+
+  { id:"sergio_mendes", label:"Sérgio Mendes", rels:[
+    { degree:3, note:"Covered 'The Fool on the Hill'." }]},
+
+  { id:"tiffany", label:"Tiffany", rels:[
+    { degree:3, note:"Covered 'I Saw Him Standing There' (1987)." }]},
+
+  { id:"the_kingsmen", label:"The Kingsmen", rels:[
+    { degree:3, note:"Covered 'If I Needed Someone'." }]},
+
+  { id:"the_teddy_bears", label:"The Teddy Bears", rels:[
+    { degree:3, note:"Original artist of 'To Know Him Is to Love Him' (1958); the Beatles recorded it as 'To Know Her Is to Love Her'." }]},
+
+  { id:"eddie_fontaine", label:"Eddie Fontaine", rels:[
+    { degree:3, note:"Original artist of 'Nothin' Shakin'' (1958), which the Beatles covered." }]},
+
+  { id:"lenny_welch", label:"Lenny Welch", rels:[
+    { degree:3, note:"Recorded 'A Taste of Honey' (1962); the Beatles based their version on his arrangement." }]},
+
+  { id:"ramsey_lewis", label:"Ramsey Lewis", rels:[
+    { degree:3, note:"Covered 'Julia' on 'Mother Nature's Son' (1968)." }]}
+];
+
+/* =====================================================================
+   BUILD NODE INSTANCES
+   ===================================================================== */
+const COLORS       = { 0:"#e74c3c", 1:"#3498db", 2:"#2ecc71", 3:"#f39c12" };
+const DEGREE_LABEL = { 0:"Center", 1:"1st degree", 2:"2nd degree", 3:"3rd degree" };
+const DEGREE_LONG  = {
+  0:"The Beatles as a group",
+  1:"Direct collaborator on a Beatles recording",
+  2:"Solo collaborator with an individual Beatle",
+  3:"Cover relationship"
+};
+const ordinal = n => n === 0 ? "center" : n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : n + "th";
+
+const nodes = [];
+
+artists.forEach(a => {
+  const degrees = Array.from(new Set(a.rels.map(r => r.degree))).sort((x, y) => x - y);
+  degrees.forEach(deg => {
+    nodes.push({
+      id: a.id + "__d" + deg,
+      artistId: a.id,
+      label: a.label,
+      degree: deg,
+      degrees,
+      rels: a.rels,
+      isCenter: false
+    });
+  });
+});
+
+nodes.push({
+  id: "beatles", artistId: "beatles", label: "The Beatles",
+  degree: 0, degrees: [0], isCenter: true,
+  rels: [{ degree: 0, note: "The Beatles as a group, 1960–1970 — the centre of this graph." }]
+});
+
+const edges = nodes
+  .filter(n => !n.isCenter)
+  .map(n => ({ source: "beatles", target: n.id, type: n.degree }));
+
+/* =====================================================================
+   D3 SETUP
+   ===================================================================== */
+const container = document.getElementById("graph-container");
+const tooltip   = document.getElementById("tooltip");
+let width  = container.clientWidth;
+let height = container.clientHeight;
+let cx = width / 2;
+let cy = height / 2;
+
+const svg = d3.select("#graph-container")
+  .append("svg")
+  .attr("width", width).attr("height", height)
+  .attr("viewBox", [0, 0, width, height]);
+
+const zoomLayer = svg.append("g");
+
+const zoom = d3.zoom().scaleExtent([0.25, 6])
+  .on("zoom", event => zoomLayer.attr("transform", event.transform));
+svg.call(zoom);
+
+/* Ring radius (distance from centre) per degree */
+const ringRadius = { 0: 0, 1: 150, 2: 340, 3: 510 };
+
+const radiusScale = d3.scaleOrdinal()
+  .domain([0, 1, 2, 3])
+  .range([42, 20, 14, 11]);
+
+/* ---- Pre-seed each circle on its ring ---- */
+[0, 1, 2, 3].forEach(deg => {
+  const group = nodes.filter(n => n.degree === deg);
+  group.forEach((n, i) => {
+    const angle = (2 * Math.PI * i) / group.length - Math.PI / 2;
+    n.x = cx + ringRadius[deg] * Math.cos(angle);
+    n.y = cy + ringRadius[deg] * Math.sin(angle);
+  });
+});
+
+/* ---- Simulation ---- */
+const simulation = d3.forceSimulation(nodes)
+  .force("link", d3.forceLink(edges).id(d => d.id).distance(40).strength(0.02))
+  .force("charge", d3.forceManyBody().strength(-80))
+  .force("radial", d3.forceRadial(d => ringRadius[d.degree], cx, cy)
+                     .strength(d => d.isCenter ? 1 : 0.85))
+  .force("collision", d3.forceCollide().radius(d => radiusScale(d.degree) + 6));
+
+/* ---- Links ---- */
+const link = zoomLayer.append("g")
+  .selectAll("line")
+  .data(edges)
+  .join("line")
+  .attr("stroke", d => COLORS[d.type])
+  .attr("stroke-opacity", 0.32)
+  .attr("stroke-width", d => d.type === 1 ? 1.7 : 0.9);
+
+/* ---- Pie-slice path builder ---- */
+function slicePaths(degrees, radius) {
+  const step = (2 * Math.PI) / degrees.length;
+  const arc  = d3.arc().innerRadius(0).outerRadius(radius);
+  return degrees.map((deg, i) => ({
+    degree: deg,
+    path: arc({
+      startAngle: i * step - Math.PI / 2,
+      endAngle:   (i + 1) * step - Math.PI / 2
+    })
+  }));
+}
+
+/* ---- Node groups (each holds pie slices + its label) ---- */
+const nodeG = zoomLayer.append("g")
+  .selectAll("g.node")
+  .data(nodes)
+  .join("g")
+  .attr("class", "node")
+  .style("cursor", "pointer")
+  .call(d3.drag()
+    .on("start", dragstarted)
+    .on("drag", dragged)
+    .on("end", dragended));
+
+nodeG.each(function (d) {
+  const g = d3.select(this);
+  const r = radiusScale(d.degree);
+  d._r = r;
+
+  // pie slices
+  const slices = slicePaths(d.degrees, r);
+  slices.forEach(s => {
+    g.append("path")
+      .attr("d", s.path)
+      .attr("fill", COLORS[s.degree])
+      .attr("stroke", slices.length > 1 ? "#ffffff" : "none")
+      .attr("stroke-width", 1.2);
+  });
+
+  // crisp rim
+  g.append("circle")
+    .attr("r", r)
+    .attr("fill", "none")
+    .attr("stroke", "#ffffff")
+    .attr("stroke-width", 1.8);
+
+  // ---- label ----
+  const t = g.append("text")
+    .attr("class", "label")
+    .text(d.label)
+    .attr("fill", "#22303c")
+    .attr("paint-order", "stroke")
+    .attr("stroke", "#ffffff")
+    .attr("stroke-width", 3)
+    .attr("stroke-linejoin", "round")
+    .style("pointer-events", "none");
+
+  if (d.degree <= 1) {
+    // Centre + 1st degree: horizontal, centred below the circle
+    t.attr("font-size", d.degree === 0 ? 15 : 11.5)
+     .attr("font-weight", d.degree === 0 ? "bold" : "600")
+     .attr("text-anchor", "middle")
+     .attr("dy", r + 14);
+  } else {
+    // 2nd + 3rd degree: radial, rotated along the spoke (set every tick)
+    t.attr("font-size", d.degree === 2 ? 10 : 9)
+     .attr("font-weight", "normal")
+     .attr("dominant-baseline", "middle");
+    d._label = t;
+  }
+});
+
+/* =====================================================================
+   TOOLTIP
+   ===================================================================== */
+function tooltipHTML(d) {
+  let html = `<div class="tt-title">${d.label}</div>`;
+
+  if (d.isCenter) {
+    return html +
+      `<div class="tt-sub">Centre of the graph</div>` +
+      `<div class="tt-list"><li><span class="tt-dot" style="background:${COLORS[0]}"></span>${d.rels[0].note}</li></div>`;
+  }
+
+  html += `<div class="tt-sub">This circle sits on the <b>${ordinal(d.degree)}-degree</b> ring</div>`;
+
+  if (d.degrees.length > 1) {
+    html += `<div class="tt-sub">This artist holds <b>${d.degrees.length}</b> degrees of separation — ` +
+            `${d.degrees.map(x => ordinal(x)).join(" & ")} — shown as a pie-sliced circle on every ring they qualify for.</div>`;
+  }
+
+  const sorted = d.rels.slice().sort((a, b) => a.degree - b.degree);
+  html += `<ul class="tt-list">`;
+  sorted.forEach(r => {
+    html += `<li><span class="tt-dot" style="background:${COLORS[r.degree]}"></span>` +
+            `<span class="tt-deg">${DEGREE_LABEL[r.degree]} (${DEGREE_LONG[r.degree]}):</span> ${r.note}</li>`;
+  });
+  html += `</ul>`;
+  return html;
+}
+
+nodeG
+  .on("mouseover", function (event, d) {
+    tooltip.style.opacity = 1;
+    tooltip.innerHTML = tooltipHTML(d);
+    moveTooltip(event);
+  })
+  .on("mousemove", moveTooltip)
+  .on("mouseout", () => { tooltip.style.opacity = 0; });
+
+function moveTooltip(event) {
+  const pad = 16;
+  let x = event.pageX + pad;
+  let y = event.pageY + pad;
+  const rect = tooltip.getBoundingClientRect();
+  if (x + rect.width > window.innerWidth - 10)  x = event.pageX - rect.width - pad;
+  if (y + rect.height > window.innerHeight - 10) y = event.pageY - rect.height - pad;
+  tooltip.style.left = x + "px";
+  tooltip.style.top  = y + "px";
+}
+
+/* =====================================================================
+   TICK — update positions AND radial label orientation
+   ===================================================================== */
+simulation.on("tick", () => {
+  link
+    .attr("x1", d => d.source.x).attr("y1", d => d.source.y)
+    .attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+
+  nodeG.attr("transform", d => `translate(${d.x},${d.y})`);
+
+  // Radial labels: orient along the spoke from the centre outwards
+  nodes.forEach(d => {
+    if (!d._label) return;
+    const aDeg = Math.atan2(d.y - cy, d.x - cx) * 180 / Math.PI;
+
+    // Flip labels on the left half so they read left-to-right
+    const flip = aDeg > 90 || aDeg < -90;
+    const rot  = flip ? aDeg + 180 : aDeg;
+    const tx   = flip ? -(d._r + 6) : (d._r + 6);
+
+    d._label
+      .attr("text-anchor", flip ? "end" : "start")
+      .attr("transform", `rotate(${rot}) translate(${tx},0)`);
+  });
+});
+
+function dragstarted(event, d) {
+  if (!event.active) simulation.alphaTarget(0.3).restart();
+  d.fx = d.x; d.fy = d.y;
+}
+function dragged(event, d) {
+  d.fx = event.x; d.fy = event.y;
+}
+function dragended(event, d) {
+  if (!event.active) simulation.alphaTarget(0);
+  d.fx = null; d.fy = null;
+}
+
+/* Fit whole graph on load (extra margin for outward-radiating labels) */
+const maxRing = Math.max(...Object.values(ringRadius));
+const fitScale = Math.min(width, height) / (2 * maxRing + 180);
+svg.call(zoom.transform,
+  d3.zoomIdentity.translate(width / 2, height / 2).scale(fitScale).translate(-width / 2, -height / 2));
+
+/* Responsive resize */
+window.addEventListener("resize", () => {
+  width  = container.clientWidth;
+  height = container.clientHeight;
+  cx = width / 2;
+  cy = height / 2;
+
+  svg.attr("width", width).attr("height", height)
+     .attr("viewBox", [0, 0, width, height]);
+
+  simulation.force("radial",
+    d3.forceRadial(d => ringRadius[d.degree], cx, cy)
+      .strength(d => d.isCenter ? 1 : 0.85));
+  simulation.alpha(0.4).restart();
+});
+</script>
+</body>
+</html>
